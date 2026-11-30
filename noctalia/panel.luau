@@ -2,11 +2,13 @@
 -- Playtime panel: tabs for day/week/month/year/all time, a bar chart of the
 -- period's buckets (hours, days, months or years) and per-game totals.
 -- Clicking a game opens its own chart, starting at this year; clicking a bar
--- drills down to month and day (see history.luau).
+-- drills down to month and day (see history.luau). The Day, Week, Month and
+-- Year tabs step back through past periods (see periodpick.luau).
 
 local shared = require("./shared.luau")
 local history = require("./history.luau")
 local averages = require("./averages.luau")
+local pick = require("./periodpick.luau")
 
 local TABS = { "day", "week", "month", "year", "all", "avg" }
 local CHART_HEIGHT = 180
@@ -223,7 +225,13 @@ local function gameRow(game, total)
     borderWidth = 1,
     onHover = hover(key),
     onClick = function()
-      selectGame(game)
+      -- From a picked past period, the game opens on that period.
+      local tab = currentTab()
+      local start = nil
+      if pick.supports(tab) and not pick.isCurrent(tab) then
+        start = pick.view(tab)
+      end
+      selectGame(game, start)
     end,
   }, children)
 end
@@ -326,9 +334,9 @@ local function loadHistory()
   end, hist)
 end
 
-function selectGame(game)
+function selectGame(game, start)
   selected = { key = tostring(game.key or game.name), name = tostring(game.name) }
-  view = history.today("year")
+  view = start or history.today("year")
   loadHistory()
   render()
 end
@@ -348,8 +356,39 @@ local function goUp()
   end
 end
 
-local function navButton(key, glyph, onClick)
-  return ui.button({ key = key, glyph = glyph, variant = "default", onClick = onClick })
+-- enabled = false greys the button out and drops the click; the state is in
+-- the key so the button is rebuilt with its new look.
+local function navButton(key, glyph, enabled, onClick)
+  return ui.button({ key = key .. (enabled and "" or "-off"), glyph = glyph, variant = "default",
+                     enabled = enabled, onClick = function()
+                       if enabled then
+                         onClick()
+                       end
+                     end })
+end
+
+-- Earliest tracked second of the selected game, the bound for stepping back.
+local function gameFirst()
+  local game = hist and hist.games and hist.games[selected.key]
+  return game and history.firstStart(game.spans) or nil
+end
+
+-- Step the game view's period, within the tracked range.
+local function shiftView(delta)
+  if history.canShift(view, delta, gameFirst()) then
+    view = history.shift(view, delta)
+    render()
+  end
+end
+
+-- The period title, with "Today" / "Last week" etc. in front of the current
+-- and the previous period.
+local function viewTitle(v)
+  local title = history.title(v)
+  if history.isCurrent(v) or history.isCurrent(history.shift(v, 1)) then
+    title = pick.name(v) .. " · " .. title
+  end
+  return title
 end
 
 local function gameView(header)
@@ -362,6 +401,7 @@ local function gameView(header)
     total = total + s
   end
   local up = history.parent(view)
+  local current = history.isCurrent(view)
   local body = {
     header,
     ui.row({ align = "center", gap = 6 }, {
@@ -371,15 +411,21 @@ local function gameView(header)
       ui.label({ text = tostring(game.name or selected.name), fontSize = 14, fontWeight = "bold", maxLines = 1 }),
     }),
     ui.row({ align = "center", gap = 6 }, {
-      navButton("prev", "chevron-left", function()
-        view = history.shift(view, -1)
-        render()
+      navButton("prev", "chevron-left", history.canShift(view, -1, gameFirst()), function()
+        shiftView(-1)
       end),
-      ui.label({ text = history.title(view), fontSize = 13, flexGrow = 1,
+      ui.label({ text = viewTitle(view), fontSize = 13, flexGrow = 1,
                  textAlign = "center" }),
-      navButton("next", "chevron-right", function()
-        view = history.shift(view, 1)
-        render()
+      ui.button({ key = "now-" .. view.level .. (current and "-off" or ""), variant = "outline",
+                  text = noctalia.tr("ui.pick-now-" .. view.level), enabled = not current,
+                  onClick = function()
+                    if not history.isCurrent(view) then
+                      view = history.today(view.level)
+                      render()
+                    end
+                  end }),
+      navButton("next", "chevron-right", history.canShift(view, 1), function()
+        shiftView(1)
       end),
     }),
     ui.row({ align = "center" }, {
@@ -551,17 +597,28 @@ function render()
     averagesView(header)
     return
   end
-  local period = data.periods[tab] or { total = 0, games = {}, buckets = {} }
+  -- A picked past period comes from history.json (tracked time only); the
+  -- current periods come from summary.json.
+  local pastPeriod = pick.supports(tab) and not pick.isCurrent(tab)
+  local period
+  if pastPeriod then
+    period = history.period(hist and hist.games, pick.view(tab))
+  else
+    period = data.periods[tab] or { total = 0, games = {}, buckets = {} }
+  end
   local total = tonumber(period.total) or 0
 
-  local body = {
-    header,
-    tabRow(tab),
-    ui.row({ align = "center" }, {
-      ui.label({ text = noctalia.tr("ui.total"), color = "on_surface_variant", flexGrow = 1 }),
-      ui.label({ text = shared.duration(total), fontSize = 18, fontWeight = "bold" }),
-    }),
-  }
+  local body = { header, tabRow(tab) }
+  if pick.supports(tab) then
+    body[#body + 1] = pick.row(tab, history.firstStart(nil, hist and hist.games), function()
+      hovered = nil
+      render()
+    end)
+  end
+  body[#body + 1] = ui.row({ align = "center" }, {
+    ui.label({ text = noctalia.tr("ui.total"), color = "on_surface_variant", flexGrow = 1 }),
+    ui.label({ text = shared.duration(total), fontSize = 18, fontWeight = "bold" }),
+  })
   local tracked = 0
   for _, b in ipairs(period.buckets or {}) do
     tracked = tracked + (tonumber(b.seconds) or 0)
@@ -571,7 +628,7 @@ function render()
     body[#body + 1] = chart(tab, period.buckets or {})
   end
   local before = tonumber(period.before) or 0
-  if before > 0 then
+  if before > 0 and not pastPeriod then
     body[#body + 1] = ui.label({ text = noctalia.tr("ui.before", { time = shared.duration(before) }),
                                  fontSize = 11, color = "on_surface_variant" })
   end
@@ -600,15 +657,22 @@ local function refresh()
     data = d
     render()
   end, data)
-  if selected then
-    loadHistory()
-  end
+  -- The game view and past days on the Day tab read history.json.
+  loadHistory()
 end
 
 -- `noctalia msg panel-open soulmanyes/playtime:panel all` opens on a tab;
 -- `... "game steam:240 day 2026-11-13"` opens a game view (level and date
--- optional), with the key as history.json and summary.json give it.
+-- optional), with the key as history.json and summary.json give it;
+-- `... "day 2026-11-19"` opens the Day tab on that date; week, month and
+-- year work the same way with any date inside the period ("month 2026-10-01").
 function onOpen(context)
+  pick.reset()
+  local level, dy, dm, dd = tostring(context or ""):match("^(%a+)%s+(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+  if level and pick.supports(level) then
+    pick.set(level, { level = level, y = tonumber(dy), m = tonumber(dm), d = tonumber(dd) })
+    context = level
+  end
   for _, name in ipairs(TABS) do
     if context == name then
       noctalia.state.set("tab", name)
@@ -657,8 +721,7 @@ function onKey(chord, pressed)
     if key == "escape" then
       goUp()
     elseif key == "left" or key == "right" then
-      view = history.shift(view, key == "left" and -1 or 1)
-      render()
+      shiftView(key == "left" and -1 or 1)
     end
     return
   end

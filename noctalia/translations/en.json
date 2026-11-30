@@ -46,6 +46,27 @@
     "update-auto": "Playtime {tag} is out; it installs itself when no game is running",
     "update-available": "Playtime {tag} is out",
     "update-button": "Update",
-    "updated": "Updated to {version} (from {from})"
+    "updated": "Updated to {version} (from {from})",
+    "pick-prev-day": "‹ Previous day",
+    "pick-next-day": "Next day ›",
+    "pick-now-day": "Today",
+    "pick-this-day": "Today",
+    "pick-last-day": "Yesterday",
+    "pick-prev-week": "‹ Previous week",
+    "pick-next-week": "Next week ›",
+    "pick-now-week": "This week",
+    "pick-this-week": "This week",
+    "pick-last-week": "Last week",
+    "pick-prev-month": "‹ Previous month",
+    "pick-next-month": "Next month ›",
+    "pick-now-month": "This month",
+    "pick-this-month": "This month",
+    "pick-last-month": "Last month",
+    "pick-prev-year": "‹ Previous year",
+    "pick-next-year": "Next year ›",
+    "pick-now-year": "This year",
+    "pick-this-year": "This year",
+    "pick-last-year": "Last year",
+    "pick-week-n": "Week {n}"
   }
 }

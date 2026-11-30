@@ -112,6 +112,81 @@ function M.title(view)
   return (os.date("%a %d %b %Y", t):gsub(" 0", " "))
 end
 
+-- First and last epoch of a view's period (the outer bucket edges).
+function M.bounds(view)
+  local edges = M.layout(view)
+  return edges[1], edges[#edges]
+end
+
+-- Whether the view's period holds the current moment.
+function M.isCurrent(view)
+  local a, b = M.bounds(view)
+  local now = os.time()
+  return a <= now and now < b
+end
+
+-- "2026-11-13", for comparing day views.
+function M.dayKey(view)
+  return string.format("%04d-%02d-%02d", view.y, view.m, view.d)
+end
+
+-- Earliest tracked second of one game's spans, or of every game in
+-- history.json's `games` when spans is nil; nil without any.
+function M.firstStart(spans, games)
+  local first = nil
+  local function scan(list)
+    local s = list and list[1] and tonumber(list[1][1]) -- spans are sorted by start
+    if s and (first == nil or s < first) then
+      first = s
+    end
+  end
+  if spans ~= nil then
+    scan(spans)
+  else
+    for _, g in pairs(games or {}) do
+      scan(g.spans)
+    end
+  end
+  return first
+end
+
+-- Shift with bounds: whether stepping by delta leads to a period that is not
+-- in the future (+1) or that can hold tracked time from `first` on (-1).
+function M.canShift(view, delta, first)
+  if delta > 0 then
+    return (M.bounds(M.shift(view, 1))) <= os.time()
+  end
+  return first ~= nil and first < (M.bounds(view))
+end
+
+-- A summary.json-style period ({ total, games, buckets }) built from
+-- history.json's games for any view, so past periods can be listed. Tracked
+-- time only: imported totals have no dates. Games have no details.
+function M.period(games, view)
+  local edges, labels = M.layout(view)
+  local buckets = {}
+  for i = 1, #edges - 1 do
+    buckets[i] = { label = labels[i], seconds = 0 }
+  end
+  local list, total = {}, 0
+  for key, g in pairs(games or {}) do
+    local secs = M.buckets(g.spans, edges)
+    local sum = 0
+    for i, s in ipairs(secs) do
+      buckets[i].seconds = buckets[i].seconds + s
+      sum = sum + s
+    end
+    if sum > 0 then
+      list[#list + 1] = { key = key, name = tostring(g.name or key), seconds = sum, details = {} }
+      total = total + sum
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.seconds > b.seconds
+  end)
+  return { total = total, games = list, buckets = buckets }
+end
+
 -- The next view up, or nil at the year.
 function M.parent(view)
   if view.level == "day" or view.level == "week" then

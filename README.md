@@ -4,7 +4,8 @@ Tracks how long you play games on Linux. The history lives in a local SQLite
 file with daily local backups; optionally it is mirrored to your own server
 over SSH, so it survives a reinstall or a distro swap. A Noctalia bar
 widget shows today's total; its panel shows day, week, month, year and
-all-time stats per game, as bar charts with a time y-axis on round ticks. All time also includes everything Steam and Prism
+all-time stats per game, as bar charts with a time y-axis on round ticks.
+The Day, Week, Month and Year tabs can step back through past periods. All time also includes everything Steam and Prism
 Launcher recorded before tracking started. Clicking a game opens its own bar
 chart, starting at the current year; clicking a bar drills down from year to
 month, then to the clicked day by hour. The Averages tab shows average playtime
@@ -75,9 +76,17 @@ the average for each weekday (Monday to Sunday).
     split at local midnight) divided by how many of that weekday fall between
     the first session's date and today. The bar under each weekday is that
     average out of 24 hours.
+  - Past days, weeks, months and years on the period tabs are built in the
+    panel from `history.json`, so they count tracked time only. Previous
+    stops at the first tracked session, Next at the current period. Clicking
+    a game there opens its chart on that same period.
+    `noctalia msg panel-open soulmanyes/playtime:panel "week 2026-11-17"`
+    opens a tab on the period holding that date (day, week, month or year).
   - In a game view: the back button or Escape goes up a level (from the year
     back to the list), the arrows or Left/Right move to the previous or next
-    period. `noctalia msg panel-open soulmanyes/playtime:panel "game steam:240
+    period, no further back than the game's first tracked session and not
+    into the future; the middle button jumps back to the current period.
+    `noctalia msg panel-open soulmanyes/playtime:panel "game steam:240
     month 2026-11-01"` opens a game view directly (level and date optional).
 
 ## Install
